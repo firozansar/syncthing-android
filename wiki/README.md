@@ -11,3 +11,4 @@ Subcategories:
 - [Manufacturer specific advice](manufacturer-specific)
 - [Migration instructions](migration)
 - [Tips and tricks, power users share their ideas, troubleshooting](tips-and-tricks)
+  - [Using Syncthing-Fork with an Obsidian Vault](tips-and-tricks/Using-with-Obsidian-Vault.md)

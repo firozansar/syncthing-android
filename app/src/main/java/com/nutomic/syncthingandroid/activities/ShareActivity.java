@@ -35,6 +35,7 @@ import com.nutomic.syncthingandroid.service.SyncthingService;
 import com.nutomic.syncthingandroid.service.SyncthingServiceBinder;
 import com.nutomic.syncthingandroid.util.ConfigRouter;
 import com.nutomic.syncthingandroid.util.ConfigXml.OpenConfigException;
+import com.nutomic.syncthingandroid.util.ObsidianVaultUtil;
 import com.nutomic.syncthingandroid.util.Util;
 
 import java.io.File;
@@ -42,6 +43,7 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.ref.WeakReference;
+import java.nio.charset.StandardCharsets;
 import java.text.DateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -151,6 +153,8 @@ public class ShareActivity extends SyncthingActivity
         mFoldersSpinner = findViewById(R.id.folders);
 
         ArrayList<Uri> extrasToCopy = new ArrayList<>();
+        String sharedTextContent = null;
+        String sharedTextSubject = null;
         String action = getIntent().getAction();
         if (action != null) {
             if (action.equals(Intent.ACTION_SEND)) {
@@ -158,6 +162,12 @@ public class ShareActivity extends SyncthingActivity
                     Uri uri = getIntent().getParcelableExtra(Intent.EXTRA_STREAM);
                     if (uri != null) {
                         extrasToCopy.add(uri);
+                    } else {
+                        CharSequence textExtra = getIntent().getCharSequenceExtra(Intent.EXTRA_TEXT);
+                        if (textExtra != null && !TextUtils.isEmpty(textExtra.toString().trim())) {
+                            sharedTextContent = textExtra.toString();
+                            sharedTextSubject = getIntent().getStringExtra(Intent.EXTRA_SUBJECT);
+                        }
                     }
                 } catch (Exception e) {
                     Log.e(TAG, "Intent.ACTION_SEND: Ignored malformed intent.");
@@ -174,29 +184,43 @@ public class ShareActivity extends SyncthingActivity
             }
         }
 
-        if (extrasToCopy.isEmpty()) {
+        if (extrasToCopy.isEmpty() && sharedTextContent == null) {
             Toast.makeText(this, getString(R.string.nothing_share), Toast.LENGTH_SHORT).show();
             finish();
+            return;
         }
+
+        final boolean isTextShare = sharedTextContent != null;
+        final String finalMarkdownContent = isTextShare
+                ? ObsidianVaultUtil.formatSharedTextAsMarkdown(sharedTextSubject, sharedTextContent)
+                : null;
 
         Map<Uri, String> files = new HashMap<>();
-        for (Uri sourceUri : extrasToCopy) {
-            String displayName = getDisplayNameForUri(sourceUri);
-            if (displayName == null) {
-                displayName = generateDisplayName();
+        if (isTextShare) {
+            String noteFileName = ObsidianVaultUtil.sanitizeNoteFileName(sharedTextSubject);
+            mShareName.setText(noteFileName);
+            mShareTitle.setText(R.string.obsidian_share_note_label);
+            Toast.makeText(this, R.string.obsidian_share_note_preview, Toast.LENGTH_SHORT).show();
+        } else {
+            for (Uri sourceUri : extrasToCopy) {
+                String displayName = getDisplayNameForUri(sourceUri);
+                if (displayName == null) {
+                    displayName = generateDisplayName();
+                }
+                files.put(sourceUri, displayName);
             }
-            files.put(sourceUri, displayName);
+
+            mShareName.setText(TextUtils.join("\n", files.values()));
+            if (files.size() > 1) {
+                mShareName.setFocusable(false);
+                mShareName.setKeyListener(null);
+            }
+            mShareTitle.setText(getResources().getQuantityString(R.plurals.file_name_title,
+                    files.size() > 1 ? 2 : 1));
         }
 
-        mShareName.setText(TextUtils.join("\n", files.values()));
-        if (files.size() > 1) {
-            mShareName.setFocusable(false);
-            mShareName.setKeyListener(null);
-        }
-        mShareTitle.setText(getResources().getQuantityString(R.plurals.file_name_title,
-                files.size() > 1 ? 2 : 1));
         mShareButton.setOnClickListener(view -> {
-            if (files.size() == 1) {
+            if (!isTextShare && files.size() == 1) {
                 files.entrySet().iterator().next().setValue(mShareName.getText().toString());
             }
             Folder folder = (Folder) mFoldersSpinner.getSelectedItem();
@@ -210,7 +234,13 @@ public class ShareActivity extends SyncthingActivity
             }
             File directory = new File(folder.path, getSavedSubDirectory());
             boolean allowOverwrite = mPreferences.getBoolean(Constants.PREF_ALLOW_OVERWRITE_FILES, false);
-            CopyFilesTask mCopyFilesTask = new CopyFilesTask(this, files, folder, directory, allowOverwrite);
+            CopyFilesTask mCopyFilesTask;
+            if (isTextShare) {
+                String fileName = ObsidianVaultUtil.sanitizeNoteFileName(mShareName.getText().toString());
+                mCopyFilesTask = new CopyFilesTask(this, fileName, finalMarkdownContent, folder, directory, allowOverwrite);
+            } else {
+                mCopyFilesTask = new CopyFilesTask(this, files, folder, directory, allowOverwrite);
+            }
             mCopyFilesTask.execute();
         });
 
@@ -384,6 +414,8 @@ public class ShareActivity extends SyncthingActivity
         private WeakReference<ShareActivity> refShareActivity;
         private ProgressDialog mProgress;
         private final Map<Uri, String> mFiles;
+        private final String mTextFileName;
+        private final String mTextContent;
         private final Folder mFolder;
         private final File mDirectory;
         private final boolean mAllowOverwrite;
@@ -392,6 +424,18 @@ public class ShareActivity extends SyncthingActivity
         CopyFilesTask(ShareActivity context, Map<Uri, String> files, Folder folder, File directory, boolean allowOverwrite) {
             refShareActivity = new WeakReference<>(context);
             this.mFiles = files;
+            this.mTextFileName = null;
+            this.mTextContent = null;
+            this.mFolder = folder;
+            this.mDirectory = directory;
+            this.mAllowOverwrite = allowOverwrite;
+        }
+
+        CopyFilesTask(ShareActivity context, String textFileName, String textContent, Folder folder, File directory, boolean allowOverwrite) {
+            refShareActivity = new WeakReference<>(context);
+            this.mFiles = null;
+            this.mTextFileName = textFileName;
+            this.mTextContent = textContent;
             this.mFolder = folder;
             this.mDirectory = directory;
             this.mAllowOverwrite = allowOverwrite;
@@ -411,6 +455,27 @@ public class ShareActivity extends SyncthingActivity
             if (shareActivity == null || shareActivity.isFinishing()) {
                 cancel(true);
                 return true;
+            }
+
+            if (!mDirectory.exists() && !mDirectory.mkdirs()) {
+                Log.e(TAG, "Failed to create destination directory: " + mDirectory.getAbsolutePath());
+                return true;
+            }
+
+            if (mTextContent != null && mTextFileName != null) {
+                try {
+                    File outFile = new File(mDirectory, mTextFileName);
+                    if (outFile.isFile() && !mAllowOverwrite) {
+                        mIgnored++;
+                    } else {
+                        Files.asByteSink(outFile).write(mTextContent.getBytes(StandardCharsets.UTF_8));
+                        mCopied++;
+                    }
+                    return false;
+                } catch (IOException e) {
+                    Log.e(TAG, "IO exception while writing shared Markdown note", e);
+                    return true;
+                }
             }
 
             boolean isError = false;

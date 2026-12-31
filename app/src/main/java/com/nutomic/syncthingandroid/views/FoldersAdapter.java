@@ -8,9 +8,11 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
+import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
@@ -24,8 +26,13 @@ import com.nutomic.syncthingandroid.service.Constants;
 import com.nutomic.syncthingandroid.service.RestApi;
 import com.nutomic.syncthingandroid.service.SyncthingService;
 import com.nutomic.syncthingandroid.util.FileUtils;
+import com.nutomic.syncthingandroid.util.ObsidianVaultUtil;
 import com.nutomic.syncthingandroid.util.Util;
 
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 
 import static android.view.View.GONE;
@@ -64,6 +71,7 @@ public class FoldersAdapter extends ArrayAdapter<Folder> {
         TextView conflicts;
         ProgressBar progressBar;
         ImageView openFolder;
+        ImageButton openObsidian;
     }
 
     @Override
@@ -87,6 +95,7 @@ public class FoldersAdapter extends ArrayAdapter<Folder> {
             holder.conflicts = convertView.findViewById(R.id.conflicts);
             holder.progressBar = convertView.findViewById(R.id.progressBar);
             holder.openFolder = convertView.findViewById(R.id.openFolder);
+            holder.openObsidian = convertView.findViewById(R.id.openObsidian);
 
             convertView.setTag(holder);
         } else {
@@ -99,6 +108,14 @@ public class FoldersAdapter extends ArrayAdapter<Folder> {
         holder.override.setOnClickListener(view -> { onClickOverride(view, folder); });
         holder.revert.setOnClickListener(view -> { onClickRevert(view, folder); });
         holder.openFolder.setOnClickListener(view -> { FileUtils.openFolder(mContext, folder.path); });
+
+        boolean isObsidianVault = ObsidianVaultUtil.isObsidianVault(folder.path);
+        holder.openObsidian.setVisibility(isObsidianVault ? VISIBLE : GONE);
+        if (isObsidianVault) {
+            holder.openObsidian.setOnClickListener(view -> ObsidianVaultUtil.openVaultInObsidian(mContext, folder.path));
+        } else {
+            holder.openObsidian.setOnClickListener(null);
+        }
 
         // Update folder icon.
         int drawableId = R.drawable.baseline_folder_24;
@@ -234,7 +251,7 @@ public class FoldersAdapter extends ArrayAdapter<Folder> {
             }
         }
 
-        showConflictsUI(holder.conflicts, cachedFolderStatus.discoveredConflictFiles);
+        showConflictsUI(holder.conflicts, folder, cachedFolderStatus.discoveredConflictFiles);
         showLastItemFinishedUI(holder.lastItemFinishedItem, holder.lastItemFinishedTime, cachedFolderStatus);
 
         holder.items.setVisibility(folder.paused ? GONE : VISIBLE);
@@ -256,10 +273,11 @@ public class FoldersAdapter extends ArrayAdapter<Folder> {
         setTextOrHide(holder.invalid, folderStatus.invalid);
     }
 
-    private void showConflictsUI(TextView view, final String[] discoveredConflictFiles) {
+    private void showConflictsUI(TextView view, final Folder folder, final String[] discoveredConflictFiles) {
         int conflictFileCount = discoveredConflictFiles.length;
         if (conflictFileCount == 0) {
             view.setVisibility(GONE);
+            view.setOnClickListener(null);
             return;
         }
 
@@ -274,6 +292,78 @@ public class FoldersAdapter extends ArrayAdapter<Folder> {
 
         view.setText(itemCountAndFirst);
         view.setVisibility(VISIBLE);
+        view.setOnClickListener(v -> showConflictsDialog(folder, discoveredConflictFiles));
+    }
+
+    private void showConflictsDialog(final Folder folder, final String[] discoveredConflictFiles) {
+        final String[] conflictItems = discoveredConflictFiles.clone();
+        new AlertDialog.Builder(mContext)
+                .setTitle(R.string.conflict_dialog_title)
+                .setItems(conflictItems, (dialog, which) -> showConflictActionsDialog(folder, conflictItems, conflictItems[which]))
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void showConflictActionsDialog(final Folder folder, final String[] allConflicts, final String relativePath) {
+        final File conflictFile = ObsidianVaultUtil.resolveConflictFile(folder.path, relativePath);
+        if (conflictFile == null) {
+            Toast.makeText(mContext, R.string.conflict_file_missing, Toast.LENGTH_SHORT).show();
+            removeConflictFromCacheAndRescan(folder, allConflicts, relativePath);
+            return;
+        }
+
+        CharSequence[] actions = new CharSequence[] {
+                mContext.getString(R.string.conflict_action_open),
+                mContext.getString(R.string.conflict_action_share),
+                mContext.getString(R.string.conflict_action_delete)
+        };
+
+        new AlertDialog.Builder(mContext)
+                .setTitle(relativePath)
+                .setMessage(R.string.conflict_dialog_hint)
+                .setItems(actions, (dialog, which) -> {
+                    if (which == 0) {
+                        FileUtils.openFile(mContext, conflictFile.getAbsolutePath());
+                    } else if (which == 1) {
+                        ObsidianVaultUtil.shareFile(mContext, conflictFile);
+                    } else if (which == 2) {
+                        confirmDeleteConflictFile(folder, allConflicts, relativePath, conflictFile);
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void confirmDeleteConflictFile(final Folder folder,
+                                           final String[] allConflicts,
+                                           final String relativePath,
+                                           final File conflictFile) {
+        new AlertDialog.Builder(mContext)
+                .setTitle(R.string.conflict_delete_confirm_title)
+                .setMessage(mContext.getString(R.string.conflict_delete_confirm_message, relativePath))
+                .setPositiveButton(R.string.conflict_action_delete, (dialog, which) -> {
+                    if (conflictFile.delete()) {
+                        Toast.makeText(mContext, R.string.conflict_deleted, Toast.LENGTH_SHORT).show();
+                        removeConflictFromCacheAndRescan(folder, allConflicts, relativePath);
+                    } else {
+                        Toast.makeText(mContext, R.string.conflict_delete_failed, Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void removeConflictFromCacheAndRescan(final Folder folder,
+                                                  final String[] allConflicts,
+                                                  final String removedRelativePath) {
+        if (mRestApi == null) {
+            return;
+        }
+        List<String> updated = new ArrayList<>(Arrays.asList(allConflicts));
+        updated.remove(removedRelativePath);
+        mRestApi.setDiscoveredConflictFiles(folder.id, updated.toArray(new String[0]));
+        mRestApi.rescanFolder(folder.id);
+        notifyDataSetChanged();
     }
 
     private void showLastItemFinishedUI(TextView itemView, TextView timeView, final CachedFolderStatus cachedFolderStatus) {

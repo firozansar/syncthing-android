@@ -1135,4 +1135,31 @@
     <string name="hide_from_recents_title">Hide from recent apps</string>
     <string name="hide_from_recents_summary">Default: Disabled. Hide the app\'s tasks from the recent apps switcher. This only changes task visibility, not synchronization or Android\'s background restrictions.</string>
     <string name="show_quick_exit_button_title">Show quick exit button in main view</string>
+
+    <!-- Obsidian vault integration -->
+    <string name="obsidian_vault_detected">Obsidian vault detected (.obsidian folder found). Apply the preset below to avoid workspace sync conflicts.</string>
+    <string name="obsidian_apply_ignore_preset">Apply Obsidian preset</string>
+    <plurals name="obsidian_ignore_preset_applied">
+        <item quantity="one">Added %1$d Obsidian ignore rule. Save the folder to apply.</item>
+        <item quantity="other">Added %1$d Obsidian ignore rules. Save the folder to apply.</item>
+    </plurals>
+    <string name="obsidian_ignore_preset_already_applied">All recommended Obsidian ignore rules are already present.</string>
+    <string name="obsidian_open_vault">Open in Obsidian</string>
+    <string name="obsidian_not_installed">Obsidian app is not installed on this device.</string>
+    <string name="obsidian_open_failed">Could not determine Obsidian vault name from folder path.</string>
+    <string name="obsidian_vault_badge">Obsidian vault</string>
+    <string name="obsidian_share_note_label">Markdown note filename</string>
+    <string name="obsidian_share_note_preview">Shared text will be saved as a Markdown (.md) note.</string>
+
+    <!-- Sync conflict resolution dialog -->
+    <string name="conflict_dialog_title">Sync conflict files</string>
+    <string name="conflict_dialog_hint">Tap a conflict file to open, share, or delete it. For Obsidian notes, compare it with the main note before deleting.</string>
+    <string name="conflict_action_open">Open</string>
+    <string name="conflict_action_share">Share</string>
+    <string name="conflict_action_delete">Delete</string>
+    <string name="conflict_delete_confirm_title">Delete conflict file?</string>
+    <string name="conflict_delete_confirm_message">Are you sure you want to permanently delete \"%1$s\"?</string>
+    <string name="conflict_deleted">Deleted conflict file.</string>
+    <string name="conflict_delete_failed">Failed to delete conflict file.</string>
+    <string name="conflict_file_missing">Conflict file no longer exists.</string>
 </resources>

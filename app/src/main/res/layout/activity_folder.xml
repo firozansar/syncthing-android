@@ -390,6 +390,32 @@
                     app:drawableStartCompat="@drawable/ic_visibility_off_black_24dp"
                     android:text="@string/ignore_patterns"/>
 
+                <TextView
+                    android:id="@+id/obsidianVaultHint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="55dp"
+                    android:layout_marginEnd="16dp"
+                    android:layout_marginBottom="4dp"
+                    android:text="@string/obsidian_vault_detected"
+                    android:textAppearance="@style/TextAppearance.AppCompat.Caption"
+                    android:textColor="@color/text_purple"
+                    android:visibility="gone" />
+
+                <Button
+                    android:id="@+id/applyObsidianPresetButton"
+                    style="?attr/borderlessButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="47dp"
+                    android:layout_marginBottom="4dp"
+                    android:text="@string/obsidian_apply_ignore_preset"
+                    android:textColor="@color/primary_dark"
+                    app:drawableLeftCompat="@drawable/baseline_menu_book_24"
+                    app:drawableStartCompat="@drawable/baseline_menu_book_24"
+                    app:drawableTint="@color/primary_dark"
+                    android:drawablePadding="8dp" />
+
                 <EditText
                     android:id="@+id/edit_ignore_list_content"
                     style="@style/Widget.Syncthing.TextView.Label.Details"
@@ -399,7 +425,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="55dp"
-                    android:layout_marginTop="-20dp"
+                    android:layout_marginTop="0dp"
                     android:minLines="5"
                     android:maxLines="100"
                     android:scrollbars="none"

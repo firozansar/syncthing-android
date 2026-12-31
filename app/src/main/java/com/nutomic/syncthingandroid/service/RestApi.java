@@ -567,6 +567,22 @@ public class RestApi {
     }
 
     /**
+     * Rescan a single folder.
+     */
+    public void rescanFolder(String folderId) {
+        Log.d(TAG, "rescanFolder '" + folderId + "'");
+        new PostRequest(mContext, mUrl, PostRequest.URI_DB_SCAN, mApiKey,
+            ImmutableMap.of("folder", folderId), null, null);
+    }
+
+    /**
+     * Updates cached discovered conflict files for a folder (e.g., after deleting a conflict file).
+     */
+    public void setDiscoveredConflictFiles(String folderId, String[] discoveredConflictFiles) {
+        mLocalCompletion.setDiscoveredConflictFiles(folderId, discoveredConflictFiles);
+    }
+
+    /**
      * Revert local folder changes. This is the same as hitting
      * the "Revert local changes" button from the web UI.
      */

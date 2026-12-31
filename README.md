@@ -21,6 +21,12 @@ Switching is easier than you may think! See our [wiki article](wiki/migration/Sw
 
 Our knowledge base is published [here](wiki#readme).
 
+## Using with Obsidian
+
+This fork includes built-in Obsidian vault support: automatic `.obsidian/` detection, a one-tap `.stignore` preset (available during folder creation and editing), a quick **Open in Obsidian** action, sharing text/URLs directly as `.md` notes, and an interactive `.sync-conflict-*` file manager.
+
+See the full setup and usage guide: [Using Syncthing-Fork with an Obsidian Vault](wiki/tips-and-tricks/Using-with-Obsidian-Vault.md).
+
 ## Building and Development Notes
 
 See [detailed info](wiki/developers/Building-and-Development.md).

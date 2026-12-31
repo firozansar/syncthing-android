@@ -23,6 +23,7 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.Button;
 import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -52,6 +53,7 @@ import com.nutomic.syncthingandroid.service.SyncthingServiceBinder;
 import com.nutomic.syncthingandroid.util.ConfigRouter;
 import com.nutomic.syncthingandroid.util.FileUtils;
 import com.nutomic.syncthingandroid.util.FileUtils.ExternalStorageDirType;
+import com.nutomic.syncthingandroid.util.ObsidianVaultUtil;
 import com.nutomic.syncthingandroid.util.TextWatcherAdapter;
 import com.nutomic.syncthingandroid.util.Util;
 
@@ -139,6 +141,8 @@ public class FolderActivity extends SyncthingActivity {
     private SwitchCompat mIgnoreDelete;
     private TextView mEditIgnoreListTitle;
     private EditText mEditIgnoreListContent;
+    private TextView mObsidianVaultHint;
+    private Button mApplyObsidianPresetButton;
     private View mSavingOverlay;
 
     @Inject
@@ -300,6 +304,9 @@ public class FolderActivity extends SyncthingActivity {
         mDevicesContainer = findViewById(R.id.devicesContainer);
         mEditIgnoreListTitle = findViewById(R.id.edit_ignore_list_title);
         mEditIgnoreListContent = findViewById(R.id.edit_ignore_list_content);
+        mObsidianVaultHint = findViewById(R.id.obsidianVaultHint);
+        mApplyObsidianPresetButton = findViewById(R.id.applyObsidianPresetButton);
+        mApplyObsidianPresetButton.setOnClickListener(view -> applyObsidianIgnorePreset());
         mSavingOverlay = findViewById(R.id.savingOverlay);
         if (mSavingOverlay != null && mSavingOverlay.getBackground() != null) {
             mSavingOverlay.getBackground().mutate().setAlpha(210);
@@ -365,8 +372,7 @@ public class FolderActivity extends SyncthingActivity {
         }
 
         if (mIsCreateMode) {
-            mEditIgnoreListTitle.setEnabled(false);
-            mEditIgnoreListContent.setEnabled(false);
+            mEditIgnoreListContent.addTextChangedListener(mIgnoreListContentTextWatcher);
         } else {
             // Edit mode.
             mIdView.setFocusable(false);
@@ -579,7 +585,7 @@ public class FolderActivity extends SyncthingActivity {
         mRunScriptSwitch.setChecked(mPreferences.getBoolean(
                 Constants.DYN_PREF_OBJECT_FOLDER_RUN_SCRIPT(mFolder.id), false
             ));
-        findViewById(R.id.editIgnoresContainer).setVisibility(mIsCreateMode ? View.GONE : View.VISIBLE);
+        findViewById(R.id.editIgnoresContainer).setVisibility(View.VISIBLE);
 
         // Update views - custom sync conditions.
         mCustomSyncConditionsSwitch.setChecked(false);
@@ -742,13 +748,20 @@ public class FolderActivity extends SyncthingActivity {
     }
 
     /**
-     * Prerequisite: mFolder.path must be non-empty
+     * Prerequisite: mFolder.path may be empty in create mode.
      */
     private void checkWriteAndUpdateUI() {
         mPathView.setText(mFolder.path);
         if (TextUtils.isEmpty(mFolder.path)) {
+            mObsidianVaultHint.setVisibility(View.GONE);
+            mEditIgnoreListTitle.setEnabled(mIsCreateMode);
+            mEditIgnoreListContent.setEnabled(mIsCreateMode);
+            mApplyObsidianPresetButton.setEnabled(mIsCreateMode);
             return;
         }
+
+        boolean isObsidianVault = ObsidianVaultUtil.isObsidianVault(mFolder.path);
+        mObsidianVaultHint.setVisibility(isObsidianVault ? View.VISIBLE : View.GONE);
 
         /**
          * Check if the permissions we have on that folder is readonly or readwrite.
@@ -759,6 +772,9 @@ public class FolderActivity extends SyncthingActivity {
         if (mCanWriteToPath) {
             mAccessExplanationView.setText(R.string.folder_path_readwrite);
             mFolderTypeView.setEnabled(true);
+            mEditIgnoreListTitle.setEnabled(true);
+            mEditIgnoreListContent.setEnabled(true);
+            mApplyObsidianPresetButton.setEnabled(true);
             if (mIsCreateMode) {
                 /**
                  * Suggest folder type FOLDER_TYPE_SEND_RECEIVE for folders to be created
@@ -772,9 +788,6 @@ public class FolderActivity extends SyncthingActivity {
                  * a fresh one.
                  */
                 updateFolderTypeDescription();
-            } else {
-                mEditIgnoreListTitle.setEnabled(true);
-                mEditIgnoreListContent.setEnabled(true);
             }
         } else {
             // Force "sendonly" folder.
@@ -782,9 +795,38 @@ public class FolderActivity extends SyncthingActivity {
             mFolderTypeView.setEnabled(false);
             mEditIgnoreListTitle.setEnabled(false);
             mEditIgnoreListContent.setEnabled(false);
+            mApplyObsidianPresetButton.setEnabled(false);
             mFolder.type = Constants.FOLDER_TYPE_SEND_ONLY;
             updateFolderTypeDescription();
         }
+    }
+
+    /**
+     * Merges recommended Obsidian .stignore rules into the ignore pattern editor.
+     */
+    private void applyObsidianIgnorePreset() {
+        String existing = mEditIgnoreListContent.getText().toString();
+        ObsidianVaultUtil.MergeResult result = ObsidianVaultUtil.mergeIgnorePatterns(
+                existing,
+                ObsidianVaultUtil.getRecommendedIgnorePatterns()
+        );
+        if (result.addedPatternCount == 0) {
+            Toast.makeText(this, R.string.obsidian_ignore_preset_already_applied, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        mEditIgnoreListContent.setMaxLines(Integer.MAX_VALUE);
+        mEditIgnoreListContent.setText(result.content);
+        mIgnoreListNeedsToUpdate = true;
+        mFolderNeedsToUpdate = true;
+        Toast.makeText(
+                this,
+                getResources().getQuantityString(
+                        R.plurals.obsidian_ignore_preset_applied,
+                        result.addedPatternCount,
+                        result.addedPatternCount
+                ),
+                Toast.LENGTH_SHORT
+        ).show();
     }
 
     private String generateRandomFolderId() {
@@ -902,10 +944,16 @@ public class FolderActivity extends SyncthingActivity {
 
         if (mIsCreateMode) {
             Log.v(TAG, "onSave: Adding folder with ID = '" + mFolder.id + "'");
+            final String[] ignoreLines = mIgnoreListNeedsToUpdate
+                    ? mEditIgnoreListContent.getText().toString().split("\n")
+                    : null;
             Handler mainHandler = new Handler(Looper.getMainLooper());
             final ExecutorService executor = Executors.newSingleThreadExecutor();
             executor.execute(() -> {
                 preCreateFolderStruct(mFolderUri, mFolder.path);
+                if (ignoreLines != null && mCanWriteToPath) {
+                    mConfig.postFolderIgnoreList(null, mFolder, ignoreLines);
+                }
                 mConfig.addFolder(getApi(), mFolder);
 
                 mainHandler.post(() -> {

@@ -627,6 +627,8 @@ public class FileUtils {
         mimeTypes.put("manifest", "application/x-ms-manifest");
         mimeTypes.put("map", "text/plain");
         mimeTypes.put("master", "application/xml");
+        mimeTypes.put("md", "text/markdown");
+        mimeTypes.put("markdown", "text/markdown");
         mimeTypes.put("mda", "application/msaccess");
         mimeTypes.put("mdb", "application/x-msaccess");
         mimeTypes.put("mde", "application/msaccess");
